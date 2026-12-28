@@ -108,7 +108,7 @@ const INPUT_BRIDGE_SCRIPT = `
   // 埋め込み、実行中の切り替えは 'input-forwarding' メッセージで届く。
   var forwarding = window._parentInputEnabled !== false;
 
-  // 親から受け取った入力状態を保持
+  // 最後の入力状態。親から届いたものと、iframe に直接届いたものの両方で更新する
   window._parentInput = {
     mouse: { x: 0, y: 0, pressed: false, button: 0 },
     pmouse: { x: 0, y: 0 },
@@ -116,6 +116,60 @@ const INPUT_BRIDGE_SCRIPT = `
     window: { width: window.innerWidth, height: window.innerHeight },
     touches: []
   };
+
+  function moveMouse(clientX, clientY) {
+    var input = window._parentInput;
+    var pos = toCanvasCoords(clientX, clientY);
+    input.pmouse.x = input.mouse.x;
+    input.pmouse.y = input.mouse.y;
+    input.mouse.x = pos.x;
+    input.mouse.y = pos.y;
+    return pos;
+  }
+
+  // points は { x, y, id } の配列 (x / y は client 座標)
+  function setTouches(points) {
+    window._parentInput.touches = points.map(function(t) {
+      var tp = toCanvasCoords(t.x, t.y);
+      return { x: tp.x, y: tp.y, id: t.id };
+    });
+  }
+
+  // エディタが覆っていない画面の端ではこの iframe が最前面になり、イベントは親を
+  // 経由せずここへ直接届く。下の requestAnimationFrame フックが古い値で上書き
+  // しないよう、状態だけを更新する (mousePressed などは p5.js 自身が呼ぶので、
+  // ここで呼ぶと二重になる)。重ね表示ではプレビューが画面全体を占めるので、
+  // client 座標は親と一致する。
+  function onNative(types, update) {
+    types.forEach(function(type) {
+      window.addEventListener(type, function(e) {
+        if (forwarding) update(e, window._parentInput);
+      }, { capture: true, passive: true });
+    });
+  }
+  onNative(['mousemove', 'mousedown', 'mouseup'], function(e, input) {
+    moveMouse(e.clientX, e.clientY);
+    if (e.type === 'mousedown') {
+      input.mouse.pressed = true;
+      input.mouse.button = e.button;
+    } else if (e.type === 'mouseup') {
+      input.mouse.pressed = false;
+    }
+  });
+  onNative(['touchstart', 'touchmove', 'touchend', 'touchcancel'], function(e) {
+    setTouches(Array.from(e.touches).map(function(t) {
+      return { x: t.clientX, y: t.clientY, id: t.identifier };
+    }));
+  });
+  onNative(['keydown', 'keyup'], function(e, input) {
+    input.keyboard.key = e.key;
+    input.keyboard.keyCode = e.keyCode;
+    input.keyboard.isPressed = e.type === 'keydown';
+  });
+  // キーを押したままフォーカスが移ると、離した事実はここへ届かない
+  window.addEventListener('blur', function() {
+    if (forwarding) window._parentInput.keyboard.isPressed = false;
+  });
 
   window.addEventListener('message', function(e) {
     if (!e.data || !e.data.type) return;
@@ -142,13 +196,7 @@ const INPUT_BRIDGE_SCRIPT = `
 
     switch (data.type) {
       case 'mouse':
-        var pos = toCanvasCoords(data.x, data.y);
-        // 前回のマウス位置を保存
-        window._parentInput.pmouse.x = window._parentInput.mouse.x;
-        window._parentInput.pmouse.y = window._parentInput.mouse.y;
-        // 現在位置を更新
-        window._parentInput.mouse.x = pos.x;
-        window._parentInput.mouse.y = pos.y;
+        var pos = moveMouse(data.x, data.y);
         // p5.js のグローバル変数を即座に更新
         if (typeof window.mouseX !== 'undefined') {
           window.mouseX = pos.x;
@@ -207,10 +255,7 @@ const INPUT_BRIDGE_SCRIPT = `
         break;
 
       case 'touch':
-        window._parentInput.touches = data.touches.map(function(t) {
-          var tp = toCanvasCoords(t.x, t.y);
-          return { x: tp.x, y: tp.y, id: t.id };
-        });
+        setTouches(data.touches);
         if (data.eventType === 'touchstart' && typeof window.touchStarted === 'function') {
           window.touchStarted();
         } else if (data.eventType === 'touchmove' && typeof window.touchMoved === 'function') {

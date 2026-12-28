@@ -107,8 +107,8 @@ async function readMouse(frame: Frame) {
 /**
  * 親の document に (clientX, clientY) の mousemove を送り、mouseX / mouseY が
  * expected に近づくのを待つ。page.mouse を使わないのは、エディタが覆っていない
- * 画面の端ではプレビュー iframe が最前面になり、イベントが親を経由しないため
- * (そこはブリッジの守備範囲外)。ブリッジの経路だけを決定的に検証する。
+ * 画面の端ではプレビュー iframe が最前面になり、イベントが親を経由しないため。
+ * 親からの転送の経路だけを決定的に検証する (端の経路は別のテストで見る)。
  */
 async function expectMouseAt(
   page: Page,
@@ -189,6 +189,81 @@ test.describe("preview input coordinates", () => {
     await expectMouseAt(page, frame, [1200, 700], [1200, 700]);
   });
 
+  // エディタが覆っていない画面の端ではプレビュー iframe が最前面になり、イベントは
+  // 親を経由せずスケッチに直接届く (#107)。そこでも同じ値が見えること。
+  test("エディタが覆っていない画面の端でもマウスの位置と押下が追従する", async ({
+    page,
+  }) => {
+    const frame = await runSketch(page);
+    await setupCanvas(frame, {
+      logical: [1920, 1080],
+      backing: [1920, 1080],
+      css: FIT_16_9,
+    });
+    const topElement = (x: number, y: number) =>
+      page.evaluate(([px, py]) => document.elementFromPoint(px, py)?.id, [
+        x,
+        y,
+      ] as const);
+    const mouse = () =>
+      frame.evaluate(() => {
+        const w = window as unknown as Record<string, number | boolean>;
+        return { x: w.mouseX, y: w.mouseY, pressed: w.mouseIsPressed };
+      });
+    const at = (x: number, y: number, pressed: boolean) => ({
+      x: expect.closeTo(x * 1.5, 0),
+      y: expect.closeTo(y * 1.5, 0),
+      pressed,
+    });
+
+    expect(await topElement(640, 360)).not.toBe("preview-frame");
+    await page.mouse.move(640, 360);
+    await expect.poll(mouse).toEqual(at(640, 360, false));
+
+    expect(await topElement(1276, 400)).toBe("preview-frame");
+    await page.mouse.move(1276, 400);
+    await expect.poll(mouse).toEqual(at(1276, 400, false));
+    await page.mouse.down();
+    await expect.poll(mouse).toEqual(at(1276, 400, true));
+    await page.mouse.move(1278, 500);
+    await expect.poll(mouse).toEqual(at(1278, 500, true));
+    await page.mouse.up();
+    await expect.poll(mouse).toEqual(at(1278, 500, false));
+
+    // 端から戻ると、また親から届いた値になる。
+    await page.mouse.move(640, 360);
+    await expect.poll(mouse).toEqual(at(640, 360, false));
+  });
+
+  test("画面の端をクリックした後のキー入力も、押している間ずっと見える", async ({
+    page,
+  }) => {
+    const frame = await runSketch(page);
+    await setupCanvas(frame, {
+      logical: [1280, 720],
+      backing: [1280, 720],
+      css: "display: block;",
+    });
+    await frame.evaluate(() =>
+      Object.assign(window, { key: "", keyCode: 0, keyIsPressed: false })
+    );
+    const keyboard = () =>
+      frame.evaluate(() => {
+        const w = window as unknown as Record<string, unknown>;
+        return { key: w.key, keyCode: w.keyCode, pressed: w.keyIsPressed };
+      });
+
+    await page.mouse.click(1276, 400);
+    await page.keyboard.down("a");
+    await expect
+      .poll(keyboard)
+      .toEqual({ key: "a", keyCode: 65, pressed: true });
+    await page.keyboard.up("a");
+    await expect
+      .poll(keyboard)
+      .toEqual({ key: "a", keyCode: 65, pressed: false });
+  });
+
   test.describe("touch", () => {
     test.use({ hasTouch: true });
 
@@ -230,6 +305,46 @@ test.describe("preview input coordinates", () => {
           expect.objectContaining({ x: 960, y: 540 }),
           expect.objectContaining({ x: 1918.5, y: 1078.5 }),
         ]);
+    });
+
+    test("プレビューに直接触れたときも touches が追従する", async ({
+      page,
+    }) => {
+      const frame = await runSketch(page);
+      await setupCanvas(frame, {
+        logical: [1920, 1080],
+        backing: [1920, 1080],
+        css: FIT_16_9,
+      });
+      const touch = (type: string, points: [number, number][]) =>
+        frame.evaluate(
+          ([eventType, list]) => {
+            const target = document.querySelector("canvas")!;
+            target.dispatchEvent(
+              new TouchEvent(eventType, {
+                touches: list.map(
+                  ([clientX, clientY], identifier) =>
+                    new Touch({ identifier, target, clientX, clientY })
+                ),
+                bubbles: true,
+              })
+            );
+          },
+          [type, points] as [string, [number, number][]]
+        );
+      const touches = () =>
+        frame.evaluate(() =>
+          (
+            window as unknown as { touches: { x: number; y: number }[] }
+          ).touches.map(({ x, y }) => [x, y])
+        );
+
+      await touch("touchstart", [[1276, 400]]);
+      await expect.poll(touches).toEqual([[1914, 600]]);
+      await touch("touchmove", [[1278, 500]]);
+      await expect.poll(touches).toEqual([[1917, 750]]);
+      await touch("touchend", []);
+      await expect.poll(touches).toEqual([]);
     });
   });
 });
