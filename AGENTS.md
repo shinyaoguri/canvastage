@@ -178,6 +178,12 @@ so the bridge is switched off there (`Preview.setInputForwarding`, baked into
   layout toggle to the parent as a `shortcut` message (checked against the
   active preview window, like the console panel).
 
+In overlay the bridge has a second source: at the edges the editor doesn't cover
+(`--editor-padding`), the iframe is topmost and events never reach the parent. The
+bridge listens to them inside the iframe too, but **only records the state** —
+p5 calls `mousePressed()` / `keyPressed()` itself for native events, so calling
+them there would fire them twice.
+
 Layout itself is pure CSS: `applySettings` sets `html[data-layout]` and
 `--split-ratio`; the DOM is not rearranged, so the two-iframe transition and
 Monaco's `automaticLayout` work unchanged.
