@@ -45,6 +45,37 @@ async function typeInEditor(page: Page, text: string): Promise<void> {
   await page.keyboard.type(text);
 }
 
+// プレビューが返したキャプチャの結果を、届いた順に控える（撮れたら true）。
+async function recordThumbnails(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const results: boolean[] = [];
+    (window as unknown as { __thumbnails: boolean[] }).__thumbnails = results;
+    window.addEventListener("message", (e) => {
+      if (e.data?.type === "thumbnail") results.push(!!e.data.dataUrl);
+    });
+  });
+}
+
+// キャプチャは実行ごとに 1 回きりで、そのときまだ描かれていなければ（CDN の p5.js の
+// 到着が遅いなど）撮れないまま終わる。待つだけでは済まないので、撮れるまで実行し直す。
+async function runUntilThumbnail(page: Page): Promise<void> {
+  await expect(async () => {
+    const captured = () =>
+      page.evaluate(() =>
+        (
+          window as unknown as { __thumbnails: boolean[] }
+        ).__thumbnails.includes(true)
+      );
+    try {
+      await expect.poll(captured, { timeout: 4000 }).toBe(true);
+    } catch (error) {
+      await page.click("#run-stop-btn"); // 停止
+      await page.click("#run-stop-btn"); // 実行
+      throw error;
+    }
+  }).toPass({ timeout: 25000 });
+}
+
 test.describe("draft auto-save", () => {
   // 起動しただけ・眺めただけのタブが復元候補を汚さないための中心的な仕様。
   // 初回実行が走ってもドラフトは生えない。
@@ -116,9 +147,10 @@ test.describe("draft auto-save", () => {
 
   // 復元候補を名前だけで見分けるのは難しいので、実行中の canvas を撮って残す。
   test("実行後のサムネイルがドラフトに残る", async ({ page }) => {
+    test.slow();
+    await recordThumbnails(page);
     await openEditor(page);
-    // 初回実行のキャプチャ（実行の 1.2 秒後）が済んでから編集する。
-    await page.waitForTimeout(2500);
+    await runUntilThumbnail(page);
     await typeInEditor(page, "// with thumbnail");
 
     await expect
