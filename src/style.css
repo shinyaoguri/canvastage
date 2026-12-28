@@ -30,7 +30,9 @@
 
   --editor-padding: 32px;
 
-  /* 右上ツールバーの各ボタン間隔。狭い画面では media query で詰める。 */
+  /* 上部の帯 (タブ・ツールバー) の画面端からの余白と、右上のボタンの間隔。
+     狭い画面では media query で詰める。 */
+  --toolbar-inset: max(0.5rem, var(--editor-padding));
   --toolbar-gap: 36px;
 }
 
@@ -254,7 +256,7 @@ body,
 #file-tabs {
   position: absolute;
   top: 0.5rem;
-  left: max(0.5rem, var(--editor-padding));
+  left: var(--toolbar-inset);
   display: flex;
   gap: 2px;
   z-index: 100;
@@ -327,11 +329,11 @@ body,
 }
 
 #settings-btn {
-  right: calc(max(0.5rem, var(--editor-padding)) + 1 * var(--toolbar-gap));
+  right: calc(var(--toolbar-inset) + 1 * var(--toolbar-gap));
 }
 
 #fullscreen-btn {
-  right: max(0.5rem, var(--editor-padding));
+  right: var(--toolbar-inset);
 }
 
 /* 設定パネル */
@@ -712,17 +714,17 @@ button.settings-group-toggle:hover {
 
 /* サンプルボタン */
 #samples-btn {
-  right: calc(max(0.5rem, var(--editor-padding)) + 2 * var(--toolbar-gap));
+  right: calc(var(--toolbar-inset) + 2 * var(--toolbar-gap));
 }
 
 /* シェアボタン */
 #share-btn {
-  right: calc(max(0.5rem, var(--editor-padding)) + 3 * var(--toolbar-gap));
+  right: calc(var(--toolbar-inset) + 3 * var(--toolbar-gap));
 }
 
 /* OpenProcessing デプロイボタン */
 #openprocessing-btn {
-  right: calc(max(0.5rem, var(--editor-padding)) + 4 * var(--toolbar-gap));
+  right: calc(var(--toolbar-inset) + 4 * var(--toolbar-gap));
 }
 
 #openprocessing-btn.loading svg {
@@ -750,12 +752,12 @@ button.settings-group-toggle:hover {
 
 /* Gist 取り込みボタン（share / OpenProcessing の隣に並べる） */
 #import-btn {
-  right: calc(max(0.5rem, var(--editor-padding)) + 5 * var(--toolbar-gap));
+  right: calc(var(--toolbar-inset) + 5 * var(--toolbar-gap));
 }
 
 /* 新規プロジェクトボタン（最外） */
 #new-project-btn {
-  right: calc(max(0.5rem, var(--editor-padding)) + 6 * var(--toolbar-gap));
+  right: calc(var(--toolbar-inset) + 6 * var(--toolbar-gap));
 }
 
 /* OpenProcessing デプロイボタンを隠すとき（設定 showOpenProcessingButton は
@@ -767,11 +769,11 @@ button.settings-group-toggle:hover {
 }
 
 #app.op-deploy-hidden #import-btn {
-  right: calc(max(0.5rem, var(--editor-padding)) + 4 * var(--toolbar-gap));
+  right: calc(var(--toolbar-inset) + 4 * var(--toolbar-gap));
 }
 
 #app.op-deploy-hidden #new-project-btn {
-  right: calc(max(0.5rem, var(--editor-padding)) + 5 * var(--toolbar-gap));
+  right: calc(var(--toolbar-inset) + 5 * var(--toolbar-gap));
 }
 
 #share-btn.loading svg {
@@ -1582,13 +1584,17 @@ html.split-dragging * {
 }
 
 /* ===== 小さい画面向けの調整 =====
-   ツールバーは絶対配置のため、狭い画面ではボタン間隔と余白を詰めて、
-   中央のプロジェクトバー・左のタブとの衝突を緩和する。デスクトップ前提の
-   ツールだが、最低限の操作性を確保する。 */
-@media (max-width: 600px) {
+   1 行には収まらない (OpenProcessing のボタンを出すと 700px 弱が要る) ので、上部を
+   2 段にする。1 段目は左に実行ボタンとプロジェクト名、
+   右にツールバー。2 段目はファイルタブ。ツールバーは絶対配置なので、プロジェクト名は
+   ボタンの数だけ右を空けて、残りの幅に収める。 */
+@media (max-width: 720px) {
   :root {
     --editor-padding: 8px;
+    /* 設定の余白 (--editor-padding のインライン指定) に依らず、端から並べる */
+    --toolbar-inset: 0.5rem;
     --toolbar-gap: 30px;
+    --split-header: 4.25rem;
   }
 
   .toolbar-btn {
@@ -1596,8 +1602,29 @@ html.split-dragging * {
     height: 24px;
   }
 
+  #project-bar {
+    left: var(--toolbar-inset);
+    right: calc(var(--toolbar-inset) + 7 * var(--toolbar-gap));
+    transform: none;
+  }
+
+  #app.op-deploy-hidden #project-bar {
+    right: calc(var(--toolbar-inset) + 6 * var(--toolbar-gap));
+  }
+
   #project-name {
-    max-width: 90px;
+    flex: 1;
+    min-width: 0;
+    text-align: left;
+    text-overflow: ellipsis;
+  }
+
+  #file-tabs {
+    top: 2.375rem;
+  }
+
+  html:not([data-layout="split"]) #editor-container {
+    top: max(4.25rem, var(--editor-padding));
   }
 
   #console-panel {
